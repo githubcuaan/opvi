@@ -77,6 +77,7 @@ local function main()
 
   test('same target deduplicates different cwd and re-reads binding inside lock', function()
     local S = require('opvi.session')
+    require('opvi.config').opts.session.create = 'api'
     local release_count, creates, acquire, binding, result = 0, 0, nil, '', {}
     mock('opvi.lock', { acquire = function(_, cb) acquire = cb end, cancel = function() end })
     mock('opvi.tmux', {
@@ -94,10 +95,156 @@ local function main()
     S.connect('/project/child', function(s, e) assert(s,e); table.insert(result,s) end)
     acquire(function() release_count = release_count + 1 end)
     eq(#result,2); eq(creates,1); eq(release_count,1)
+    binding = 'ses_external' -- Another process bound after the first connection.
     S.connect('/other', function(s) eq(s.id,'ses_external') end)
-    binding = 'ses_external' -- Another process bound while we were waiting.
-    acquire(function() end)
     eq(creates,1)
+    require('opvi.config').opts.session.create = 'companion'
+  end)
+
+  test('home route opens a conversation before connect instead of binding it invisibly', function()
+    local S = require('opvi.session')
+    local binding, opened, creates, done = '', nil, 0, nil
+    mock('opvi.lock', { acquire = function(_, cb) cb(function() end) end, cancel = function() end })
+    mock('opvi.tmux', {
+      resolve = function(dir, cb) cb({ socket = '/tmp/test', target = 'opencode-test', directory = dir }) end,
+      ensure = function(_, cb) cb('$1') end,
+      binding = function(_, cb) cb(binding) end,
+      bind = function() error('Opvi must not bind an invisible session') end,
+      bindings = function(_, cb) cb({}) end,
+    })
+    mock('opvi.transport', { request = function(method, path, payload, cb)
+      if path == '/api/session?directory=%2Fproject&parentID=null&archived=false&order=desc&limit=50' then
+        cb({ data = {}, cursor = {} })
+      elseif method == 'post' and path == '/api/session' then
+        creates = creates + 1
+        cb({ data = { id = payload.id, location = payload.location } })
+      elseif path:match('^/api/session/ses') then
+        cb({ data = { id = path:sub(14), location = { directory = '/project' } } })
+      elseif path == '/api/info' then cb({ version = '2' })
+      else error(path) end
+    end })
+    mock('opvi.request', { ready = function(_, cb) cb(true) end, open = function(_, id, cb)
+      opened = id
+      binding = id
+      cb(true)
+    end, cancel = function() end })
+    S.connect('/project', function(session, err) assert(session, err); done = session end)
+    assert(done and done.id == opened and creates == 1)
+  end)
+
+  test('discovery filters bound sessions and paginates before offering a picker', function()
+    local D = require('opvi.discovery')
+    local paths, selected = {}, nil
+    mock('opvi.transport', { request = function(_, path, _, cb)
+      paths[#paths + 1] = path
+      if #paths == 1 then cb({ data = {
+        { id = 'ses_busy', title = 'Busy', location = { directory = '/project' } },
+        { id = 'ses_available', title = 'Available', location = { directory = '/project' } },
+        { id = 'ses_child', parentID = 'ses_parent', location = { directory = '/project' } },
+      }, cursor = { next = 'next/page' } })
+      else cb({ data = {
+        { id = 'ses_other', location = { directory = '/other' } },
+        { id = 'ses_archived', archived = true, location = { directory = '/project' } },
+      }, cursor = {} }) end
+    end })
+    mock('opvi.tmux', { bindings = function(_, cb) cb({ ses_busy = 'opencode-elsewhere' }) end })
+    D.list('/project', { target = 'opencode-here', prefix = 'opencode-' }, function(items, err)
+      assert(items, err)
+      eq(#items, 1); eq(items[1].id, 'ses_available')
+      D.pick(items, function(id) selected = id end)
+    end)
+    eq(selected, 'ses_available')
+    assert(paths[1]:find('&limit=50', 1, true))
+    assert(paths[2]:find('cursor=next%2Fpage', 1, true))
+  end)
+
+  test('multiple conversations show picker with New; cancellation does not create', function()
+    local D = require('opvi.discovery')
+    local original = vim.ui.select
+    local options, done
+    vim.ui.select = function(items, _, cb) options = items; done = cb end
+    D.pick({ { id = 'ses_one', title = 'One' }, { id = 'ses_two', title = 'Two' } }, function(id)
+      eq(id, nil)
+    end)
+    eq(#options, 3)
+    eq(options[3].id, 'new')
+    done(nil)
+    vim.ui.select = original
+  end)
+
+  test('request waits for matching result and binding, then cleans up its own token', function()
+    local R = require('opvi.request')
+    local options, pending = { ['@opencode_session_bridge'] =
+      '2:' .. string.format('%.0f', vim.uv.gettimeofday() * 1000) .. ':test' }
+    mock('opvi.tmux', {
+      session_option = function(_, name, cb) cb(options[name] or '') end,
+      set_session_option = function(_, name, value, cb)
+        options[name] = value
+        if name == '@opencode_session_request' and value then pending = vim.json.decode(value) end
+        cb('')
+      end,
+      binding = function(_, cb) cb(options.binding or '') end,
+    })
+    local result
+    R.open({ id = '$1' }, 'ses_target', function(ok, err) result = { ok, err } end)
+    assert(pending and pending.sessionID == 'ses_target')
+    options['@opencode_session_request_result'] = vim.json.encode({ token = 'old', ok = true })
+    vim.defer_fn(function()
+      options.binding = 'ses_target'
+      options['@opencode_session_request_result'] = vim.json.encode({ token = pending.token, ok = true })
+    end, 30)
+    wait(function() return result ~= nil end)
+    eq(result[1], true)
+    wait(function() return options['@opencode_session_request_result'] == nil end)
+    eq(options['@opencode_session_request'], nil)
+  end)
+
+  test('request aborts when the TUI binds a different conversation', function()
+    local R = require('opvi.request')
+    local options = { ['@opencode_session_bridge'] =
+      '2:' .. string.format('%.0f', vim.uv.gettimeofday() * 1000) .. ':test' }
+    mock('opvi.tmux', {
+      session_option = function(_, name, cb) cb(options[name] or '') end,
+      set_session_option = function(_, name, value, cb)
+        options[name] = value
+        if name == '@opencode_session_request' and value then
+          local token = vim.json.decode(value).token
+          options['@opencode_session_request_result'] = vim.json.encode({ token = token, ok = true })
+        end
+        cb('')
+      end,
+      binding = function(_, cb) cb('ses_other') end,
+    })
+    local failure
+    R.open({ id = '$1' }, 'ses_target', function(ok, err) eq(ok, nil); failure = err end)
+    assert(failure:find('another conversation', 1, true))
+    eq(options['@opencode_session_request'], nil)
+  end)
+
+  test('missing companion fails before creating an invisible conversation', function()
+    local S = require('opvi.session')
+    local config = require('opvi.config').opts.session
+    local timeout = config.request_timeout
+    config.request_timeout = 50
+    local created, failure = false, nil
+    mock('opvi.tmux', {
+      resolve = function(dir, cb) cb({ target = 'opencode-test', prefix = 'opencode-', directory = dir }) end,
+      ensure = function(_, cb) cb('$1') end,
+      binding = function(_, cb) cb('') end,
+      bindings = function(_, cb) cb({}) end,
+      session_option = function(_, _, cb) cb('') end,
+    })
+    mock('opvi.transport', { request = function(method, path, _, cb)
+      if method == 'post' then created = true; error('created without companion') end
+      if path:find('/api/session?', 1, true) then cb({ data = {}, cursor = {} })
+      else error(path) end
+    end })
+    mock('opvi.lock', { acquire = function(_, cb) cb(function() end) end, cancel = function() end })
+    S.connect('/project', function(_, err) failure = err end)
+    wait(function() return failure ~= nil end)
+    assert(failure:find('companion unavailable', 1, true))
+    eq(created, false)
+    config.request_timeout = timeout
   end)
 
   test('tmux query errors propagate; session lookup is exact', function()

@@ -117,7 +117,7 @@ function M.track(session, context, message_id, decorate)
         if result.finished then return finish(result) end
         draw(entry, result.tool and ('using ' .. result.tool) or result.state, 'Comment')
       end, alive)
-    end)
+    end, session.socket)
   end))
 end
 
