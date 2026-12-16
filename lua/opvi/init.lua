@@ -13,7 +13,9 @@ end
 
 function M.connect()
   require('opvi.session').connect(vim.fn.getcwd(), function(session, err)
-    if not session then notify(err) else vim.notify('Opvi: connected ' .. session.id) end
+    if not session then
+      if err ~= 'cancelled' then notify(err) end
+    else vim.notify('Opvi: connected ' .. session.id) end
   end)
 end
 
@@ -28,7 +30,7 @@ local function send(text, context, session, generation)
     if generation ~= epoch then return end
 
     if id ~= session.id then
-      context:clear(true); notify(err or 'Session binding changed; ask again'); return
+      context:clear(true); notify(err or 'Conversation changed in TUI; ask again'); return
     end
 
     local ok, rendered = pcall(context.render, context, text)
@@ -61,7 +63,7 @@ local function send(text, context, session, generation)
           { pattern = 'OpviPromptAccepted', data = { session_id = session.id, message_id = data.id } })
         vim.notify('Opvi: prompt accepted')
       end)
-  end)
+  end, session.socket)
 end
 
 local function begin(text, input)
@@ -75,7 +77,7 @@ local function begin(text, input)
   require('opvi.session').connect(context.directory, function(session, err)
     if generation ~= epoch then return end
     if not session then
-      context:clear(true); notify(err); return
+      context:clear(true); if err ~= 'cancelled' then notify(err) end; return
     end
     context.server = session
     if input then

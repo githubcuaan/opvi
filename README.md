@@ -1,7 +1,7 @@
 # opvi.nvim
 
 Neovim Ask UI for OpenCode V2, bound to conversations managed by
-[tmux-opencode-session-manager](https://github.com/githubcuaan/tmux-opencode-session-manager).
+[tmux-ocnest](https://github.com/githubcuaan/tmux-ocnest).
 
 https://github.com/user-attachments/assets/c5dce014-e445-4495-abe1-15d3ed1b5850
 
@@ -15,11 +15,11 @@ Local lazy.nvim configuration:
 
 ```lua
 {
-  dir = '/home/andev/projects/opvi',
+  dir = '/home/andev/dev/projects/personal/opvi',
   name = 'opvi.nvim',
   opts = {
     tmux = {
-      manager_path = '/home/andev/projects/tmux-opencode-session-manager',
+      manager_path = '/home/andev/dev/projects/personal/tmux-ocnest',
     },
   },
   keys = {
@@ -111,13 +111,37 @@ require('opvi').setup({
 
 Inside a manager session, use its binding. Else resolve the manager session
 from Neovim's current directory and the manager's prefix/hash convention.
-Missing sessions are started through `scripts/start.sh`. Existing unbound
-sessions receive a new conversation; reopen their TUI through the manager.
+Missing tmux sessions are started through `scripts/start.sh`. When the TUI is
+at home (no binding), Opvi discovers root, non-archived conversations in the
+current directory that are not bound by another manager session. It opens the
+only available conversation automatically, lets you choose when there are
+multiple (including **New conversation**), or creates a new conversation if
+none is available. Each creation request uses a unique, retry-safe ID. Opvi asks the tmux-ocnest **TUI
+companion v2** to open the conversation and waits for the TUI to bind it before
+sending any prompt. The TUI companion must be configured in OpenCode's
+`cli.json` (`plugins`, for example
+`"/home/andev/dev/projects/personal/tmux-ocnest/opencode-plugin"`); without
+it Opvi reports an error instead of creating
+an invisible conversation. Open the popup/TUI before asking.
+
+```lua
+require('opvi').setup({
+  session = {
+    create = 'companion', -- default; 'api' is legacy/headless mode only
+    request_timeout = 10000, -- milliseconds
+    page_size = 50,
+  },
+})
+```
+
+`create = 'api'` preserves the old create-and-bind behavior for an older
+manager or isolated headless tests, but the TUI may stay on its home page.
 Deleted/stale bindings produce an error rather than silently replacing them.
 Bindings belong to tmux sessions, shared by clients attached to that session.
 Opvi serializes connection creation across Neovim processes with a Python/fcntl
 lock keyed by tmux socket and session name. The lock is released on normal exit,
-disconnect, or process death. Manager scripts run inside that critical section;
+disconnect, or process death. Conversation selection occurs outside the lock;
+manager scripts run inside that critical section;
 external manager launches/rebinds do not share the lock, so detected binding
 changes abort rather than being overwritten. Resolved targets use stable tmux IDs.
 

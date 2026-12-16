@@ -3,7 +3,7 @@ vim.opt.rtp:prepend(vim.fn.getcwd())
 local H = dofile('tests/live_helpers.lua')
 local function main()
   assert(vim.env.OPVI_LIVE_TEST == '1', 'Run python3 tests/live.py for isolation')
-  require('opvi').setup({ status = { interval = 300, timeout = 90000 } })
+  require('opvi').setup({ status = { interval = 300, timeout = 90000 }, session = { create = 'api' } })
   local connected, failure
   require('opvi.session').connect(vim.fn.getcwd(), function(s, err) connected, failure = s, err end)
   assert(vim.wait(40000, function() return connected ~= nil or failure ~= nil end, 10), 'Connect timed out')

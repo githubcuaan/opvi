@@ -1,6 +1,9 @@
 local root = assert(vim.env.OPVI_TEST_ROOT)
 vim.opt.rtp:prepend(root)
-require('opvi').setup({ api = { command = { 'python3', root .. '/tests/fake_api.py', assert(vim.env.OPVI_TEST_STATE) } } })
+require('opvi').setup({
+  api = { command = { 'python3', root .. '/tests/fake_api.py', assert(vim.env.OPVI_TEST_STATE) } },
+  session = { create = 'api' },
+})
 local result, failure
 require('opvi.session').connect(vim.fn.getcwd(), function(s,e) result,failure=s,e end)
 local ok = vim.wait(10000,function() return result~=nil or failure~=nil end,10)
