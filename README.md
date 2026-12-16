@@ -97,14 +97,17 @@ Context placeholders: `@this`, `@buffer`, `@buffers`, `@visible`,
 connecting, preserving UTF-8, tabs, block selections and exclusive selection.
 Saved buffers use file/line/column references, including character and line selections.
 Unsaved/unnamed buffers and block selections include the exact selected content inline.
-Native input supports completion; Snacks input starts an in-process LSP completion
-provider (enable your completion plugin's LSP source) and supports omnifunc (`<C-x><C-o>`).
+In Ask, `Enter` and `Shift+Enter` insert a newline in Insert mode. Press `Esc`
+to enter Normal mode, then `Enter` to send or `Esc` to cancel. The window
+expands as lines are added (up to 12 lines). An in-process LSP completion
+provider (enable your completion plugin's LSP source) also supports omnifunc
+(`<C-x><C-o>`).
 Custom contexts are callbacks receiving the captured context:
 
 ```lua
 require('opvi').setup({
   contexts = { ['@project'] = function(context) return context.directory end },
-  ask = { prompt = 'Ask OpenCode: ', snacks = {} },
+  ask = { prompt = 'Ask OpenCode: ' },
   api = { timeout = 10000, startup_timeout = 30000, lock_timeout = 60000 }, -- milliseconds
   status = { enabled = true, interval = 1000, timeout = 300000 },
 })
@@ -196,8 +199,7 @@ nvim --headless -u NONE -l tests/ui.lua
 python3 tests/concurrency.py
 ```
 
-UI tests need Snacks installed (`OPVI_SNACKS_PATH` overrides its path). Unit and
-concurrency tests never send real prompts. Live tests create a private tmux server
+Unit and UI tests do not send real prompts. Live tests create a private tmux server
 and a throwaway conversation, verify zero-cost pricing and the actual selected
 model before sending, then assert the assistant's answer and successful outcome.
 Model defaults to `opencode/space-bunny-free`; `OPVI_E2E_MODEL` may select another
