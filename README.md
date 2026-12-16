@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/c5dce014-e445-4495-abe1-15d3ed1b5850
 
 Requires Neovim 0.11+ (`getregionpos` for accurate selections), OpenCode V2, tmux, and the manager's dependencies
 (Bash, Python 3, jq, a supported hash utility). Run Neovim inside tmux.
-Optional `folke/snacks.nvim` supplies the floating input UI.
+Ask uses a floating, multiline input window.
 
 Local lazy.nvim configuration:
 
@@ -33,11 +33,14 @@ Local lazy.nvim configuration:
 
 ## Usage
 
-`:OpviConnect`, `:OpviAsk [initial text]`, `:OpviDisconnect`, `:checkhealth opvi`.
+`:OpviConnect`, `:OpviAsk [initial text]`, `:OpviAskSession [initial text]`,
+`:OpviDisconnect`, `:checkhealth opvi`.
 
 ```lua
 require('opvi').ask('@this: ') -- input, normal or visual mode
 require('opvi').prompt('Explain @buffer') -- send immediately
+require('opvi').ask_session('@this: ') -- choose conversation, then input
+require('opvi').prompt_session('Explain @buffer') -- choose conversation, then send
 ```
 
 ## Statusline
@@ -144,6 +147,10 @@ disconnect, or process death. Conversation selection occurs outside the lock;
 manager scripts run inside that critical section;
 external manager launches/rebinds do not share the lock, so detected binding
 changes abort rather than being overwritten. Resolved targets use stable tmux IDs.
+Use `:OpviAskSession` (or `ask_session` / `prompt_session`) to show the existing
+conversation picker even when the TUI is already bound. The picker includes
+**New conversation**; choosing another conversation asks the TUI to open it
+before sending. Cancelling or an intervening binding change sends nothing.
 
 API calls inherit `@opencode_api_command`, or `@opencode_command` plus `api`.
 CLI stdout is captured in a private anonymous temporary file and then drained

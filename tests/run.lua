@@ -172,6 +172,73 @@ local function main()
     vim.ui.select = original
   end)
 
+  test('explicit session picker opens chosen conversation and sends only to its binding', function()
+    local O = require('opvi')
+    local binding, selected, posted, picker, opens = 'ses_old', nil, nil, nil, 0
+    local original = vim.ui.select
+    vim.ui.select = function(items, _, cb) picker = items; selected = cb end
+    mock('opvi.tmux', {
+      resolve = function(dir, cb) cb({ target = 'opencode-test', prefix = 'opencode-', directory = dir }) end,
+      ensure = function(_, cb) cb('$1') end,
+      binding = function(_, cb) cb(binding) end,
+      bindings = function(_, cb) cb({ ses_old = 'opencode-test' }) end,
+    })
+    mock('opvi.lock', { acquire = function(_, cb) cb(function() end) end, cancel = function() end })
+    mock('opvi.transport', { request = function(method, path, _, cb)
+      if path:find('^/api/session%?') then
+        cb({ data = {
+          { id = 'ses_old', title = 'Old', location = { directory = vim.fn.getcwd() } },
+          { id = 'ses_other', title = 'Other', location = { directory = vim.fn.getcwd() } },
+        }, cursor = {} })
+      elseif path == '/api/session/ses_other' then
+        cb({ data = { id = 'ses_other', location = { directory = vim.fn.getcwd() } } })
+      elseif path == '/api/session/ses_other/prompt' then
+        posted = path
+        cb({ data = { id = 'msg_chosen' } })
+      else error(path) end
+    end })
+    mock('opvi.request', { open = function(_, id, cb)
+      opens = opens + 1; binding = id; cb(true)
+    end, cancel = function() end })
+    O.prompt_session('Question')
+    eq(#picker, 3)
+    eq(picker[1].id, 'ses_old')
+    eq(picker[3].id, 'new')
+    eq(posted, nil)
+    selected(picker[2])
+    eq(opens, 1)
+    eq(posted, '/api/session/ses_other/prompt')
+    vim.ui.select = original
+  end)
+
+  test('explicit picker cancellation or changed binding never sends', function()
+    local S = require('opvi.session')
+    local binding, chosen, opened, result = 'ses_old', nil, false, nil
+    local original = vim.ui.select
+    vim.ui.select = function(_, _, cb) chosen = cb end
+    mock('opvi.tmux', {
+      resolve = function(dir, cb) cb({ target = 'opencode-test', prefix = 'opencode-', directory = dir }) end,
+      ensure = function(_, cb) cb('$1') end,
+      binding = function(_, cb) cb(binding) end,
+      bindings = function(_, cb) cb({}) end,
+    })
+    mock('opvi.transport', { request = function(_, path, _, cb)
+      if path:find('^/api/session%?') then cb({ data = {}, cursor = {} })
+      else error(path) end
+    end })
+    mock('opvi.lock', { acquire = function(_, cb) cb(function() end) end, cancel = function() end })
+    mock('opvi.request', { open = function() opened = true end, cancel = function() end })
+    S.connect('/project', function(_, err) result = err end, true)
+    chosen(nil)
+    eq(result, 'cancelled')
+    S.connect('/project', function(_, err) result = err end, true)
+    binding = 'ses_external'
+    chosen({ id = 'new' })
+    eq(result, 'Conversation changed while selecting; ask again')
+    eq(opened, false)
+    vim.ui.select = original
+  end)
+
   test('request waits for matching result and binding, then cleans up its own token', function()
     local R = require('opvi.request')
     local options, pending = { ['@opencode_session_bridge'] =

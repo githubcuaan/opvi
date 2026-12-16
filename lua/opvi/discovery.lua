@@ -42,9 +42,9 @@ function M.list(directory, target, callback)
   page()
 end
 
-function M.pick(items, callback)
-  if #items == 0 then return callback('new') end
-  if #items == 1 then return callback(items[1].id) end
+function M.pick(items, callback, always)
+  if not always and #items == 0 then return callback('new') end
+  if not always and #items == 1 then return callback(items[1].id) end
   local options = {}
   for _, item in ipairs(items) do options[#options + 1] = item end
   options[#options + 1] = { id = 'new', title = 'New conversation' }
