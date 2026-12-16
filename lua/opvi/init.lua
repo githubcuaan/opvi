@@ -66,7 +66,7 @@ local function send(text, context, session, generation)
   end, session.socket)
 end
 
-local function begin(text, input)
+local function begin(text, input, select_session)
   if M.context then M.context:clear() end
 
   epoch = epoch + 1
@@ -85,12 +85,16 @@ local function begin(text, input)
     else
       send(text, context, session, generation)
     end
-  end)
+  end, select_session)
 end
 
 function M.ask(default) begin(default, true) end
 
 function M.prompt(text) begin(text, false) end
+
+function M.ask_session(default) begin(default, true, true) end
+
+function M.prompt_session(text) begin(text, false, true) end
 
 function M.clear_status(buf)
   if buf == nil then buf = vim.api.nvim_get_current_buf() end
