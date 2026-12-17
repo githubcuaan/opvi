@@ -99,9 +99,11 @@ Saved buffers use file/line/column references, including character and line sele
 Unsaved/unnamed buffers and block selections include the exact selected content inline.
 In Ask, `Enter` and `Shift+Enter` insert a newline in Insert mode. Press `Esc`
 to enter Normal mode, then `Enter` to send or `Esc` to cancel. The window
-expands as lines are added (up to 12 lines). An in-process LSP completion
-provider (enable your completion plugin's LSP source) also supports omnifunc
-(`<C-x><C-o>`).
+starts at 44 columns by one line, grows with text up to 80 columns (or 80%
+of the editor) and 10 displayed lines, then scrolls. Its top edge starts one
+row above the invoking cursor and it grows downward, shifting to fit near
+screen edges. An in-process LSP completion provider (enable your completion
+plugin's LSP source) also supports omnifunc (`<C-x><C-o>`).
 Custom contexts are callbacks receiving the captured context:
 
 ```lua
