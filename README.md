@@ -111,7 +111,16 @@ require('opvi').setup({
   contexts = { ['@project'] = function(context) return context.directory end },
   ask = { prompt = 'Ask OpenCode: ' },
   api = { timeout = 10000, startup_timeout = 30000, lock_timeout = 60000 }, -- milliseconds
-  status = { enabled = true, interval = 1000, timeout = 300000 },
+  status = {
+    enabled = true,
+    interval = 1000, -- history polling, milliseconds
+    timeout = 300000,
+    position = 'eol', -- 'eol' avoids moving code; 'above' uses virtual lines
+    spinner = true,
+    spinner_interval = 120,
+    show_elapsed = true,
+    icons = 'auto', -- 'nerd', 'unicode', 'ascii', or an icon override table
+  },
 })
 ```
 
@@ -171,19 +180,30 @@ Acknowledgement means accepted input, not completed generation. Failed prompts
 remain in `require('opvi').last_prompt`; POST requests are never automatically
 retried, since a timeout may occur after acceptance.
 
-Each accepted message is tracked separately. For `@this`, extmarks follow edits
-and display submitted/running/current tool. Tracking reads paginated history
-back to that message and waits for its subsequent `idle` outcome; absence from
-the active map is never treated as completion. Failed/interrupted turns retain
-an error decoration. Tracking timeout reports unknown, not success, and does not
-stop server execution. `:OpviDisconnect` clears decorations and stops polling.
+Each accepted message is tracked separately. For `@this`, extmarks follow edits.
+By default, progress is virtual text at the end of the anchor line, so appearing
+and disappearing does not shift buffer lines. A spinner animates while tracking
+is active; it stops when all entries finish. `status.position = 'above'` keeps
+the older virtual-line layout. Pending, running tool, retry, and error states
+use `OpviStatusPending`, `OpviStatusTool`, `OpviStatusRetry`, and
+`OpviStatusError`; elapsed time uses `OpviStatusElapsed`. These groups can be
+overridden by themes. Pending text is italic, errors are truncated to fit the
+window, and full error details remain in notifications and `last_error`.
+`icons = 'auto'` uses Nerd Font icons when `vim.g.have_nerd_font` is set and
+ASCII otherwise; set `icons = 'unicode'` for braille/Unicode symbols without a
+Nerd Font. Individual icons and spinner frames can be overridden with a table.
+Status animation only redraws buffers that are visible in a window.
+Failed/interrupted turns retain an error decoration. Tracking timeout reports
+unknown, not success, and does not stop server execution. `:OpviDisconnect`
+clears decorations and stops polling.
 Use `:OpviClearStatus` to dismiss finished/error decorations in the current buffer,
 or `:OpviClearStatus!` for all buffers, without disconnecting or stopping active
 tracking. Lua: `require('opvi').clear_status()` (current buffer), or
 `require('opvi').clear_status(false)` (all buffers). Stored results remain available.
 History is fetched in small pages; malformed JSON retries the same read-only
-page at a smaller size. A read failure shows `status unavailable (retrying)`,
-not an agent failure. Its detail is available in the tracked entry's `last_error`.
+page at a smaller size. A read failure shows `mất kết nối, đang thử lại…`
+(with the configured retry icon), not an agent failure. Its detail is available
+in the tracked entry's `last_error`.
 Responses, permissions, and questions remain in OpenCode's TUI. V1 TUI commands
 and agent mentions are not emulated.
 
