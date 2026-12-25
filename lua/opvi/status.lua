@@ -19,10 +19,12 @@ local TOOL_LABELS = {
 }
 
 local SPINNER = {
+  '  󰮯   ',
+  '    ',
   '  󰮯  ',
-  '    ',
-  '  󰮯 ',
-  '    ',
+  '     ',
+  '    󰮯 ',
+  '      ',
 }
 
 local ICON_SETS = {
