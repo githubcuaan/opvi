@@ -190,8 +190,9 @@ use `OpviStatusPending`, `OpviStatusTool`, `OpviStatusRetry`, and
 overridden by themes. Pending text is italic, errors are truncated to fit the
 window, and full error details remain in notifications and `last_error`.
 `icons = 'auto'` uses Nerd Font icons when `vim.g.have_nerd_font` is set and
-ASCII otherwise; set `icons = 'unicode'` for braille/Unicode symbols without a
-Nerd Font. Individual icons and spinner frames can be overridden with a table.
+ASCII otherwise. Set `icons = 'unicode'` to force the animated glyph frames
+without that flag. Individual icons and spinner frames can be overridden with a
+table.
 Status animation only redraws buffers that are visible in a window.
 Failed/interrupted turns retain an error decoration. Tracking timeout reports
 unknown, not success, and does not stop server execution. `:OpviDisconnect`

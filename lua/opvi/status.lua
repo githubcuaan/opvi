@@ -18,17 +18,24 @@ local TOOL_LABELS = {
   write = 'đang ghi file (write)',
 }
 
+local SPINNER = {
+  '  󰮯  ',
+  '    ',
+  '  󰮯 ',
+  '    ',
+}
+
 local ICON_SETS = {
   ascii = {
     spinner = { '-', '\\', '|', '/' },
     idle = '*', retry = '!', error = 'x', success = 'ok',
   },
   unicode = {
-    spinner = { '⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏' },
+    spinner = SPINNER,
     idle = '●', retry = '⚠', error = '✗', success = '✓',
   },
   nerd = {
-    spinner = { '⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏' },
+    spinner = SPINNER,
     idle = '󰑮', retry = '⚠', error = '✗', success = '✓',
   },
 }

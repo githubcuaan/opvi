@@ -19,6 +19,9 @@ local function restore_contents(target, saved)
   for key in pairs(target) do target[key] = nil end
   for key, value in pairs(saved) do target[key] = value end
 end
+local function has_spinner(text)
+  return text:find('󰮯', 1, true) ~= nil or text:find('', 1, true) ~= nil
+end
 local function test(name, body)
   body(); restore(); require('opvi.state').clear(); passed = passed + 1; print('PASS ' .. name)
 end
@@ -465,7 +468,8 @@ local function main()
     S.track({ id = 'ses_test', target = '$1' }, context, 'msg_animated', true)
     wait(function() return #marks() == 1 end)
     local initial = extmark_text(marks()[1])
-    assert(initial:find('⠋ đang gửi…', 1, true))
+    assert(has_spinner(initial))
+    assert(initial:find('đang gửi…', 1, true))
     wait(function() return extmark_text(marks()[1]) ~= initial end)
     progress = { state = 'running', tool = 'patch' }
     wait(function() return extmark_text(marks()[1]):find('đang sửa file (patch)', 1, true) ~= nil end)
@@ -479,7 +483,7 @@ local function main()
     S.track({ id = 'ses_test', target = '$1' }, context, 'msg_above', true)
     wait(function() return #marks() == 1 and marks()[1][4].virt_lines ~= nil end)
     assert(marks()[1][4].virt_text == nil)
-    eq(#marks()[1][4].virt_lines[1][1][1], #'⠋ ')
+    assert(has_spinner(marks()[1][4].virt_lines[1][1][1]))
     assert(marks()[1][4].virt_lines[1][2][1]:find('đang gửi…', 1, true))
     S.stop()
     restore_contents(status_config, saved)
