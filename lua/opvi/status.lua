@@ -33,7 +33,7 @@ local ICON_SETS = {
   },
 }
 
-local function config() return require('opvi.config').opts.status end
+local function status_config() return require('opvi.config').opts.status end
 
 local function define_highlight(name, value)
   local current = vim.api.nvim_get_hl(0, { name = name })
@@ -61,7 +61,7 @@ vim.api.nvim_create_autocmd('ColorScheme', {
 })
 
 local function icons()
-  local configured = config().icons
+  local configured = status_config().icons
   local style = type(configured) == 'string' and configured or 'auto'
   if style == 'auto' then style = vim.g.have_nerd_font and 'nerd' or 'ascii' end
   local base = ICON_SETS[style] or ICON_SETS.ascii
@@ -93,26 +93,41 @@ local function flat(text)
   return vim.trim(tostring(text or ''):gsub('%s+', ' '))
 end
 
-local function status_text(entry)
-  if entry.kind == 'error' then return flat(entry.error) end
-  if entry.kind == 'retry' then return 'mất kết nối, đang thử lại…' end
-  if entry.kind == 'tool' then return TOOL_LABELS[entry.tool] or ('đang dùng ' .. tostring(entry.tool)) end
-  if entry.state == 'submitted' then return 'đang gửi…' end
-  return 'đang xử lý…'
-end
+local KINDS = {
+  error = {
+    group = 'OpviStatusError',
+    icon = function(icons_now) return icons_now.error or 'x' end,
+    text = function(entry) return flat(entry.error) end,
+  },
+  retry = {
+    group = 'OpviStatusRetry',
+    icon = function(icons_now) return icons_now.retry or '!' end,
+    text = function() return 'mất kết nối, đang thử lại…' end,
+  },
+  tool = {
+    group = 'OpviStatusTool',
+    text = function(entry)
+      return TOOL_LABELS[entry.tool] or ('đang dùng ' .. tostring(entry.tool))
+    end,
+  },
+  active = {
+    group = 'OpviStatusPending',
+    text = function(entry)
+      if entry.state == 'submitted' then return 'đang gửi…' end
+      return 'đang xử lý…'
+    end,
+  },
+}
 
-local function status_group(entry)
-  if entry.kind == 'error' then return 'OpviStatusError' end
-  if entry.kind == 'retry' then return 'OpviStatusRetry' end
-  if entry.kind == 'tool' then return 'OpviStatusTool' end
-  return 'OpviStatusPending'
-end
+local function kind_for(entry) return KINDS[entry.kind] or KINDS.active end
+local function status_text(entry) return kind_for(entry).text(entry) end
+local function status_group(entry) return kind_for(entry).group end
 
 local function active_icon(entry, icons_now)
-  if entry.kind == 'error' then return icons_now.error or 'x' end
-  if entry.kind == 'retry' then return icons_now.retry or '!' end
+  local kind = kind_for(entry)
+  if kind.icon then return kind.icon(icons_now) end
   local frames = icons_now.spinner
-  if config().spinner and type(frames) == 'table' and #frames > 0 then
+  if status_config().spinner and type(frames) == 'table' and #frames > 0 then
     return frames[(frame - 1) % #frames + 1]
   end
   return icons_now.idle or '*'
@@ -134,11 +149,11 @@ local function draw(entry, force)
   row = math.min(row, vim.api.nvim_buf_line_count(entry.buf) - 1)
   local window = vim.fn.bufwinid(entry.buf)
   local width = window ~= -1 and vim.api.nvim_win_get_width(window) or vim.o.columns
-  local position = config().position
+  local position = status_config().position
   local icons_now = icons()
   local icon = active_icon(entry, icons_now)
   local prefix = position == 'above' and (icon .. ' ') or ('  ' .. icon .. ' ')
-  local suffix = config().show_elapsed and entry.kind ~= 'error'
+  local suffix = status_config().show_elapsed and entry.kind ~= 'error'
     and (' · ' .. elapsed(entry.started)) or ''
   local line_width = 0
   if position == 'eol' then
@@ -178,7 +193,7 @@ local function stop_ticker()
 end
 
 local function ticker_needed()
-  if not config().spinner and not config().show_elapsed then return false end
+  if not status_config().spinner and not status_config().show_elapsed then return false end
   for _, entry in pairs(M.entries) do
     if entry.decorate then return true end
   end
@@ -187,11 +202,11 @@ end
 
 local function ensure_ticker()
   if ticker or not ticker_needed() then return end
-  local interval = config().spinner and math.max(16, config().spinner_interval or 120) or 1000
+  local interval = status_config().spinner and math.max(16, status_config().spinner_interval or 120) or 1000
   ticker = vim.uv.new_timer()
   ticker:start(interval, interval, vim.schedule_wrap(function()
     if not ticker_needed() then return stop_ticker() end
-    if config().spinner then frame = frame + 1 end
+    if status_config().spinner then frame = frame + 1 end
     for _, entry in pairs(M.entries) do draw(entry) end
   end))
 end
@@ -240,7 +255,7 @@ function M.stop(buf)
 end
 
 function M.track(session, context, message_id, decorate)
-  if not config().enabled then return end
+  if not status_config().enabled then return end
   local key = session.id .. ':' .. message_id
   local buf = context.buf == 0 and vim.api.nvim_get_current_buf() or context.buf
   local entry = {
@@ -256,8 +271,8 @@ function M.track(session, context, message_id, decorate)
   M.entries[key] = entry
   draw(entry)
   ensure_ticker()
-  local poll_interval = config().interval
-  local timeout = config().timeout
+  local poll_interval = status_config().interval
+  local timeout = status_config().timeout
   local function alive() return M.entries[key] == entry end
   local function finish(result)
     if result.state ~= 'succeeded' then

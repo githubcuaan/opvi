@@ -10,6 +10,15 @@ local function restore()
 end
 local function eq(a, b) assert(vim.deep_equal(a, b), vim.inspect(a) .. ' != ' .. vim.inspect(b)) end
 local function wait(predicate) assert(vim.wait(3000, predicate, 5), 'wait timed out') end
+local function extmark_text(mark)
+  local details = mark[4]
+  local chunks = details.virt_text or (details.virt_lines and details.virt_lines[1]) or {}
+  return table.concat(vim.tbl_map(function(chunk) return chunk[1] end, chunks), '')
+end
+local function restore_contents(target, saved)
+  for key in pairs(target) do target[key] = nil end
+  for key, value in pairs(saved) do target[key] = value end
+end
 local function test(name, body)
   body(); restore(); require('opvi.state').clear(); passed = passed + 1; print('PASS ' .. name)
 end
@@ -388,11 +397,6 @@ local function main()
     local saved = vim.deepcopy(status_config)
     status_config.interval, status_config.spinner = 10, false
     status_config.show_elapsed, status_config.icons, status_config.position = false, 'unicode', 'eol'
-    local function text(mark)
-      local details = mark[4]
-      local chunks = details.virt_text or (details.virt_lines and details.virt_lines[1]) or {}
-      return table.concat(vim.tbl_map(function(chunk) return chunk[1] end, chunks), '')
-    end
     vim.api.nvim_buf_set_lines(0,0,-1,false,{'a','b','c'})
     local context={buf=vim.api.nvim_get_current_buf(),cursor={2,0}}
     local count, finish = 0, false
@@ -423,9 +427,9 @@ local function main()
     wait(function() return S.results['ses_test:msg_failed']~=nil end)
     eq(S.results['ses_test:msg_failed'].state,'failed')
     local errors=vim.api.nvim_buf_get_extmarks(0,vim.api.nvim_create_namespace('OpviStatus'),0,-1,{details=true})
-    assert(text(errors[1]):find('✗',1,true))
+    assert(extmark_text(errors[1]):find('✗',1,true))
     eq(errors[1][4].virt_text[1][2], 'OpviStatusError')
-    assert(text(errors[1]):find('Insufficient account funds',1,true))
+    assert(extmark_text(errors[1]):find('Insufficient account funds',1,true))
     S.stop()
     eq(#vim.api.nvim_buf_get_extmarks(0,vim.api.nvim_create_namespace('OpviStatus'),0,-1,{}),0)
     local unavailable=true
@@ -435,15 +439,14 @@ local function main()
     S.track({id='ses_test',target='$1'},context,'msg_retry',true)
     wait(function() return S.entries['ses_test:msg_retry'].last_error~=nil end)
     local retry_marks=vim.api.nvim_buf_get_extmarks(0,vim.api.nvim_create_namespace('OpviStatus'),0,-1,{details=true})
-    eq(text(retry_marks[1]),'  ⚠ mất kết nối, đang thử lại…')
+    eq(extmark_text(retry_marks[1]),'  ⚠ mất kết nối, đang thử lại…')
     eq(retry_marks[1][4].virt_text[1][2], 'OpviStatusRetry')
-    assert(not text(retry_marks[1]):find('opvi:',1,true))
+    assert(not extmark_text(retry_marks[1]):find('opvi:',1,true))
     eq(S.results['ses_test:msg_retry'],nil)
     unavailable=false
     wait(function() return S.entries['ses_test:msg_retry'].last_error==nil end)
     S.stop()
-    for key in pairs(status_config) do status_config[key] = nil end
-    for key, value in pairs(saved) do status_config[key] = value end
+    restore_contents(status_config, saved)
   end)
 
   test('status animation, elapsed time, and above-line compatibility', function()
@@ -459,19 +462,16 @@ local function main()
     local progress = { state = 'submitted' }
     mock('opvi.progress', { read = function(_, _, cb) cb(progress) end })
     local function marks() return vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, { details = true }) end
-    local function text(mark)
-      return table.concat(vim.tbl_map(function(chunk) return chunk[1] end, mark[4].virt_text), '')
-    end
     S.track({ id = 'ses_test', target = '$1' }, context, 'msg_animated', true)
     wait(function() return #marks() == 1 end)
-    local initial = text(marks()[1])
+    local initial = extmark_text(marks()[1])
     assert(initial:find('⠋ đang gửi…', 1, true))
-    wait(function() return text(marks()[1]) ~= initial end)
+    wait(function() return extmark_text(marks()[1]) ~= initial end)
     progress = { state = 'running', tool = 'patch' }
-    wait(function() return text(marks()[1]):find('đang sửa file (patch)', 1, true) ~= nil end)
+    wait(function() return extmark_text(marks()[1]):find('đang sửa file (patch)', 1, true) ~= nil end)
     eq(marks()[1][4].virt_text[2][2], 'OpviStatusTool')
     S.entries['ses_test:msg_animated'].started = vim.uv.now() - 12000
-    wait(function() return text(marks()[1]):find('· 12s', 1, true) ~= nil end)
+    wait(function() return extmark_text(marks()[1]):find('· 12s', 1, true) ~= nil end)
     assert(marks()[1][4].virt_lines == nil)
     S.stop()
 
@@ -482,8 +482,7 @@ local function main()
     eq(#marks()[1][4].virt_lines[1][1][1], #'⠋ ')
     assert(marks()[1][4].virt_lines[1][2][1]:find('đang gửi…', 1, true))
     S.stop()
-    for key in pairs(status_config) do status_config[key] = nil end
-    for key, value in pairs(saved) do status_config[key] = value end
+    restore_contents(status_config, saved)
   end)
 
   test('clear status dismisses finished notes without stopping active tracking', function()
